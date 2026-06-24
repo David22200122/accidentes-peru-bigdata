@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Riesgo Vial Perú – Monitor en Tiempo Real</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{--rojo:#E63946;--naranja:#F4A261;--verde:#2DC653;--gris:#6B7280;
+  --fondo:#0B0F1A;--panel:#131929;--borde:#1E2A40;--texto:#E8EDF5;
+  --sub:#7A8BA6;--acento:#3B82F6}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter',sans-serif;background:var(--fondo);color:var(--texto);
+  height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+
+/* ── HEADER ── */
+header{background:var(--panel);border-bottom:1px solid var(--borde);
+  padding:10px 16px;display:flex;align-items:center;
+  justify-content:space-between;gap:10px;flex-shrink:0;z-index:1000}
+.hdr-left{display:flex;align-items:center;gap:10px}
+.dot-live{width:9px;height:9px;border-radius:50%;background:var(--acento);
+  box-shadow:0 0 8px var(--acento);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.4)}}
+header h1{font-family:'Space Grotesk',sans-serif;font-size:clamp(13px,2.5vw,17px);
+  font-weight:700;letter-spacing:-.3px}
+header h1 span{color:var(--acento)}
+.badge-live{font-size:10px;font-weight:700;background:rgba(230,57,70,.15);
+  color:var(--rojo);border:1px solid rgba(230,57,70,.3);padding:3px 8px;
+  border-radius:20px;text-transform:uppercase;letter-spacing:.5px}
+#last-update{font-size:10px;color:var(--sub);text-align:right;line-height:1.5;display:none}
+#btn-refresh{background:var(--acento);color:#fff;border:none;padding:7px 14px;
+  border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;
+  transition:opacity .2s;white-space:nowrap}
+#btn-refresh:hover{opacity:.85}
+#btn-refresh:disabled{opacity:.4;cursor:default}
+
+/* ── TABS ── */
+.tabs{display:flex;background:var(--panel);border-bottom:1px solid var(--borde);
+  flex-shrink:0;padding:0 16px;gap:4px}
+.tab{padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer;
+  border-bottom:2px solid transparent;color:var(--sub);transition:color .2s,border-color .2s}
+.tab:hover{color:var(--texto)}
+.tab.activa{color:var(--acento);border-bottom-color:var(--acento)}
+
+/* ── VIEWS ── */
+.view{display:none;flex:1;min-height:0}
+.view.activa{display:flex}
+
+/* ── LAYOUT MAPA ── */
+#view-mapa{flex-direction:row}
+@media(max-width:680px){#view-mapa{flex-direction:column}}
+
+/* ── SIDEBAR ── */
+.sidebar{background:var(--panel);border-right:1px solid var(--borde);
+  display:flex;flex-direction:column;overflow:hidden;width:300px;flex-shrink:0}
+@media(max-width:680px){.sidebar{width:100%;border-right:none;
+  border-bottom:1px solid var(--borde);max-height:42vh}}
+
+/* Buscador + filtro */
+.sb-search-wrap{padding:10px 10px 6px;display:flex;flex-direction:column;gap:6px;
+  border-bottom:1px solid var(--borde);flex-shrink:0}
+.sb-search{display:flex;align-items:center;gap:6px;
+  background:var(--fondo);border:1px solid var(--borde);border-radius:8px;
+  padding:7px 10px}
+.sb-search input{flex:1;background:transparent;border:none;outline:none;
+  color:var(--texto);font-size:12px;font-family:inherit}
+.sb-search input::placeholder{color:var(--sub)}
+.sb-search-icon{color:var(--sub);font-size:13px}
+.sb-filters{display:flex;gap:5px;flex-wrap:wrap}
+.filter-btn{font-size:10px;font-weight:600;padding:4px 10px;border-radius:16px;
+  cursor:pointer;border:1px solid var(--borde);background:transparent;
+  color:var(--sub);transition:all .15s;text-transform:uppercase;letter-spacing:.4px}
+.filter-btn:hover{border-color:var(--acento);color:var(--texto)}
+.filter-btn.on{color:#fff}
+.filter-btn.f-TODOS.on{background:var(--acento);border-color:var(--acento)}
+.filter-btn.f-ALTO.on{background:var(--rojo);border-color:var(--rojo)}
+.filter-btn.f-MEDIO.on{background:var(--naranja);border-color:var(--naranja)}
+.filter-btn.f-BAJO.on{background:var(--verde);border-color:var(--verde)}
+
+/* Stats */
+.sb-stats{display:flex;gap:8px;padding:8px 10px;border-bottom:1px solid var(--borde);flex-shrink:0}
+.sb-stat{flex:1;text-align:center;padding:6px 4px;background:var(--fondo);
+  border-radius:8px;border:1px solid var(--borde)}
+.sb-stat-val{font-size:18px;font-weight:700;font-family:'Space Grotesk',sans-serif}
+.sb-stat-lbl{font-size:9px;color:var(--sub);text-transform:uppercase;letter-spacing:.5px}
+.v-alto{color:var(--rojo)}.v-medio{color:var(--naranja)}.v-bajo{color:var(--verde)}
+
+/* Lista carreteras */
+#carreteras-list{overflow-y:auto;flex:1;padding:8px}
+#carreteras-list::-webkit-scrollbar{width:3px}
+#carreteras-list::-webkit-scrollbar-thumb{background:var(--borde);border-radius:3px}
+.no-results{text-align:center;color:var(--sub);font-size:12px;padding:24px 16px}
+
+/* Cards */
+.card{background:var(--fondo);border:1px solid var(--borde);border-radius:10px;
+  padding:11px 13px;margin-bottom:7px;cursor:pointer;
+  transition:border-color .2s,transform .15s;position:relative;overflow:hidden}
+.card:hover{border-color:var(--acento);transform:translateX(3px)}
+.card.activa{border-color:var(--acento);background:rgba(59,130,246,.06)}
+.card::before{content:'';position:absolute;left:0;top:0;bottom:0;
+  width:3px;border-radius:3px 0 0 3px}
+.card.ALTO::before{background:var(--rojo)}
+.card.MEDIO::before{background:var(--naranja)}
+.card.BAJO::before{background:var(--verde)}
+.card.loading::before{background:var(--gris)}
+.card-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.card-cod{font-family:'Space Grotesk',sans-serif;font-size:13px;font-weight:700}
+.badge{font-size:9px;font-weight:700;padding:2px 7px;border-radius:20px;
+  text-transform:uppercase;letter-spacing:.5px}
+.badge-ALTO{background:rgba(230,57,70,.15);color:var(--rojo);border:1px solid rgba(230,57,70,.3)}
+.badge-MEDIO{background:rgba(244,162,97,.15);color:var(--naranja);border:1px solid rgba(244,162,97,.3)}
+.badge-BAJO{background:rgba(45,198,83,.15);color:var(--verde);border:1px solid rgba(45,198,83,.3)}
+.badge-loading{background:rgba(107,114,128,.15);color:var(--gris);border:1px solid rgba(107,114,128,.3)}
+.card-desc{font-size:10px;color:var(--sub);margin-bottom:5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-row{display:flex;gap:10px;font-size:10px;color:var(--sub)}
+.card-chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;
+  padding-top:5px;border-top:1px solid var(--borde)}
+.chip{font-size:9px;padding:2px 6px;border-radius:10px;
+  background:rgba(255,255,255,.05);color:var(--sub)}
+
+/* MAPA */
+#map{flex:1;min-height:0}
+.leaflet-container{background:#0d1117!important}
+.leaflet-popup-content-wrapper{background:var(--panel)!important;
+  border:1px solid var(--borde)!important;border-radius:12px!important;
+  color:var(--texto)!important;box-shadow:0 8px 32px rgba(0,0,0,.6)!important;padding:0!important}
+.leaflet-popup-tip{background:var(--panel)!important}
+.leaflet-popup-content{margin:0!important;width:265px!important}
+.pu{padding:15px}
+.pu-cod{font-family:'Space Grotesk',sans-serif;font-size:17px;font-weight:700;margin-bottom:2px}
+.pu-desc{font-size:11px;color:var(--sub);margin-bottom:10px}
+.pu-nivel{font-size:12px;font-weight:700;padding:6px 12px;border-radius:8px;
+  text-align:center;margin-bottom:10px;text-transform:uppercase;letter-spacing:.5px}
+.pu-ALTO{background:rgba(230,57,70,.2);color:var(--rojo)}
+.pu-MEDIO{background:rgba(244,162,97,.2);color:var(--naranja)}
+.pu-BAJO{background:rgba(45,198,83,.2);color:var(--verde)}
+.pu-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px}
+.pu-item{background:var(--fondo);border-radius:7px;padding:7px 9px}
+.pu-lbl{font-size:9px;color:var(--sub);margin-bottom:2px;
+  text-transform:uppercase;letter-spacing:.4px}
+.pu-val{font-size:13px;font-weight:600}
+.pu-div{border:none;border-top:1px solid var(--borde);margin:8px 0}
+.pu-clbl{font-size:9px;color:var(--sub);margin-bottom:5px;
+  text-transform:uppercase;letter-spacing:.5px;font-weight:600}
+.pu-chips{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+.pu-chip{font-size:10px;padding:3px 7px;background:var(--fondo);
+  border-radius:10px;color:var(--sub);border:1px solid var(--borde)}
+.btn-link{display:block;width:100%;text-align:center;padding:8px;
+  border-radius:8px;font-size:11px;font-weight:600;text-decoration:none;
+  cursor:pointer;transition:background .2s;margin-top:5px}
+.btn-claro{background:rgba(230,57,70,.12);border:1px solid rgba(230,57,70,.3);color:var(--rojo)}
+.btn-claro:hover{background:rgba(230,57,70,.22)}
+.btn-sut{background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.3);color:var(--acento)}
+.btn-sut:hover{background:rgba(59,130,246,.2)}
+
+/* Cámara icon */
+.cam-icon{background:rgba(230,57,70,.85);border-radius:50%;width:26px;height:26px;
+  display:flex;align-items:center;justify-content:center;font-size:13px;
+  box-shadow:0 0 10px rgba(230,57,70,.5);border:2px solid rgba(255,255,255,.3)}
+
+/* Leyenda */
+.leyenda{position:absolute;bottom:22px;right:10px;background:var(--panel);
+  border:1px solid var(--borde);border-radius:10px;padding:12px 14px;
+  z-index:900;font-size:12px;box-shadow:0 4px 20px rgba(0,0,0,.5);min-width:155px}
+.ley-title{font-weight:700;margin-bottom:8px;font-size:10px;color:var(--sub);
+  text-transform:uppercase;letter-spacing:.6px}
+.ley-row{display:flex;align-items:center;gap:7px;margin-bottom:5px;font-size:11px}
+.ley-dot{width:11px;height:11px;border-radius:50%;flex-shrink:0}
+.ley-modelo{margin-top:8px;padding-top:8px;border-top:1px solid var(--borde);
+  font-size:9px;color:var(--sub);line-height:1.6}
+
+/* ── VIEW CAMARAS ── */
+#view-camaras{flex-direction:column;overflow:auto}
+.cam-header{padding:16px 20px;border-bottom:1px solid var(--borde);flex-shrink:0}
+.cam-header h2{font-family:'Space Grotesk',sans-serif;font-size:16px;margin-bottom:4px}
+.cam-header p{font-size:12px;color:var(--sub)}
+.cam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));
+  gap:16px;padding:16px;overflow-y:auto}
+.cam-card{background:var(--panel);border:1px solid var(--borde);border-radius:12px;
+  overflow:hidden;transition:border-color .2s}
+.cam-card:hover{border-color:var(--acento)}
+.cam-video-wrap{position:relative;background:#000;padding-top:56.25%;overflow:hidden}
+.cam-video-wrap iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:none}
+.cam-overlay{position:absolute;top:0;left:0;right:0;bottom:0;
+  background:var(--fondo);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:12px;cursor:pointer}
+.cam-overlay:hover .cam-play{background:var(--rojo)}
+.cam-play{width:52px;height:52px;background:rgba(230,57,70,.8);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:22px;
+  transition:background .2s;box-shadow:0 0 20px rgba(230,57,70,.4)}
+.cam-overlay-txt{font-size:12px;color:var(--sub);text-align:center;padding:0 16px}
+.cam-overlay-txt b{color:var(--texto);display:block;margin-bottom:2px;font-size:13px}
+.cam-info{padding:12px 14px}
+.cam-nombre{font-size:13px;font-weight:600;margin-bottom:3px}
+.cam-dist{font-size:11px;color:var(--sub)}
+.cam-nota{font-size:10px;color:var(--sub);margin-top:6px;padding-top:6px;
+  border-top:1px solid var(--borde)}
+.cam-badge{display:inline-block;background:rgba(230,57,70,.15);color:var(--rojo);
+  border:1px solid rgba(230,57,70,.3);font-size:9px;font-weight:700;
+  padding:2px 7px;border-radius:12px;text-transform:uppercase;margin-top:4px}
+.cam-abrir{display:block;width:100%;text-align:center;padding:8px;
+  background:rgba(230,57,70,.12);border:1px solid rgba(230,57,70,.3);
+  color:var(--rojo);border-radius:8px;font-size:11px;font-weight:600;
+  text-decoration:none;margin-top:8px;transition:background .2s}
+.cam-abrir:hover{background:rgba(230,57,70,.22)}
+.cam-aviso{padding:16px 20px;background:rgba(244,162,97,.08);
+  border-bottom:1px solid rgba(244,162,97,.2);font-size:11px;color:var(--naranja);
+  flex-shrink:0}
+
+/* TOAST y LOADING */
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);
+  background:#1e2d47;color:var(--texto);padding:9px 18px;border-radius:18px;
+  font-size:12px;z-index:9999;opacity:0;transition:opacity .3s;
+  pointer-events:none;white-space:nowrap;border:1px solid var(--borde)}
+#toast.show{opacity:1}
+#loading{position:fixed;inset:0;background:var(--fondo);display:flex;
+  flex-direction:column;align-items:center;justify-content:center;
+  z-index:9998;gap:16px}
+#loading.hide{display:none}
+.spinner{width:40px;height:40px;border:3px solid var(--borde);
+  border-top-color:var(--acento);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loading-txt{font-size:13px;color:var(--sub)}
+</style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div id="loading">
+  <div class="spinner"></div>
+  <div id="loading-txt">Cargando modelo y datos...</div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div class="hdr-left">
+    <div class="dot-live"></div>
+    <h1>Riesgo Vial <span>Perú</span></h1>
+    <div class="badge-live">● En vivo</div>
+  </div>
+  <div id="last-update"></div>
+  <button id="btn-refresh" onclick="cargarDatos()">↻ Actualizar</button>
+</header>
+
+<!-- TABS -->
+<div class="tabs">
+  <div class="tab activa" onclick="switchTab('mapa')">🗺️ Mapa de Riesgo</div>
+  <div class="tab" onclick="switchTab('camaras')">📷 Cámaras Claro 5G</div>
+</div>
+
+<!-- VIEW: MAPA -->
+<div class="view activa" id="view-mapa">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <!-- Buscador -->
+    <div class="sb-search-wrap">
+      <div class="sb-search">
+        <span class="sb-search-icon">🔍</span>
+        <input type="text" id="buscador" placeholder="Buscar carretera (ej: PE-1N, Lima...)"
+               oninput="filtrarCards()" autocomplete="off">
+      </div>
+      <div class="sb-filters">
+        <button class="filter-btn f-TODOS on" onclick="setFiltro('TODOS')">Todos</button>
+        <button class="filter-btn f-ALTO"  onclick="setFiltro('ALTO')">🔴 Alto</button>
+        <button class="filter-btn f-MEDIO" onclick="setFiltro('MEDIO')">🟠 Medio</button>
+        <button class="filter-btn f-BAJO"  onclick="setFiltro('BAJO')">🟢 Bajo</button>
+      </div>
+    </div>
+    <!-- Contadores -->
+    <div class="sb-stats">
+      <div class="sb-stat"><div class="sb-stat-val v-alto" id="cnt-alto">–</div><div class="sb-stat-lbl">Alto</div></div>
+      <div class="sb-stat"><div class="sb-stat-val v-medio" id="cnt-medio">–</div><div class="sb-stat-lbl">Medio</div></div>
+      <div class="sb-stat"><div class="sb-stat-val v-bajo" id="cnt-bajo">–</div><div class="sb-stat-lbl">Bajo</div></div>
+    </div>
+    <div id="carreteras-list"></div>
+  </div>
+
+  <!-- Mapa -->
+  <div style="position:relative;flex:1;min-height:0">
+    <div id="map" style="height:100%"></div>
+    <div class="leyenda">
+      <div class="ley-title">Nivel de riesgo</div>
+      <div class="ley-row"><div class="ley-dot" style="background:var(--rojo)"></div>Alto</div>
+      <div class="ley-row"><div class="ley-dot" style="background:var(--naranja)"></div>Medio</div>
+      <div class="ley-row"><div class="ley-dot" style="background:var(--verde)"></div>Bajo</div>
+      <div class="ley-row"><div style="font-size:11px">📷</div>Cámara Claro 5G</div>
+      <div class="ley-modelo" id="modelo-tag">Cargando...</div>
+    </div>
+  </div>
+</div>
+
+<!-- VIEW: CAMARAS -->
+<div class="view" id="view-camaras">
+  <div class="cam-aviso">
+    ⚠️ Las cámaras Claro 5G transmiten desde su plataforma oficial. Haz clic en ▶ para cargar el stream embebido o usa el botón "Ver en Claro.pe" para abrirlo en pantalla completa.
+  </div>
+  <div class="cam-header">
+    <h2>📷 Cámaras de Tráfico — Red 5G Claro Perú</h2>
+    <p>7 puntos de monitoreo en Lima Metropolitana · Actualización en tiempo real</p>
+  </div>
+  <div class="cam-grid" id="cam-grid"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════
+const OW_KEY     = "d2f17384917cd841afe2555dd647b114";
+const TT_KEY     = "UCidy05ZxCGeq6LP3xkk41yGqap7fr0p";
+const MODELO_URL = "./modelo_export.json";
+
+// ═══════════════════════════════════════════════════════
+// CARRETERAS MONITOREADAS EN TIEMPO REAL
+// ═══════════════════════════════════════════════════════
+const CARRETERAS_API = [
+  { cod:"PE-1N",  lat:-8.1116,  lon:-79.0282, desc:"Lima → Trujillo → Piura",  depto:"LA LIBERTAD" },
+  { cod:"PE-1S",  lat:-12.0464, lon:-77.0428, desc:"Lima → Ica → Arequipa",    depto:"LIMA" },
+  { cod:"PE-3S",  lat:-13.5170, lon:-71.9785, desc:"Cusco → Puno",             depto:"CUSCO" },
+  { cod:"PE-3N",  lat:-9.9306,  lon:-76.2422, desc:"Huánuco → Tingo María",    depto:"JUNIN" },
+  { cod:"PE-5N",  lat:-9.0766,  lon:-78.5780, desc:"Chimbote → Huaraz",        depto:"ANCASH" },
+  { cod:"PE-34A", lat:-11.9925, lon:-76.8417, desc:"Lima Este → La Oroya",     depto:"LIMA" },
+  { cod:"PE-22",  lat:-11.9775, lon:-76.9722, desc:"Lima → Ica (Variante)",    depto:"LIMA" },
+  { cod:"PE-1NJ", lat:-11.8000, lon:-76.9500, desc:"Rampa Javier Prado",       depto:"LIMA" },
+];
+
+// ═══════════════════════════════════════════════════════
+// CAMARAS CLARO 5G
+// Claro transmite desde su web propia; no expone API pública
+// de stream. Se embebe el portal con iframe y se ofrece
+// el link directo para pantalla completa.
+// ═══════════════════════════════════════════════════════
+const CAMARAS_CLARO = [
+  { id:"C1", nombre:"Av. República de Panamá cdra 39", lat:-12.1186, lon:-77.0200,
+    dist:"Surquillo", embed:"https://www.claro.com.pe/traficoenvivo/" },
+  { id:"C2", nombre:"Av. Angamos Oeste cdra 20",        lat:-12.1138, lon:-77.0186,
+    dist:"Surquillo", embed:"https://www.claro.com.pe/traficoenvivo/" },
+  { id:"C3", nombre:"Av. Javier Prado Oeste cdra 45",   lat:-12.0884, lon:-77.0295,
+    dist:"Santiago de Surco", embed:"https://www.claro.com.pe/traficoenvivo/" },
+  { id:"C4", nombre:"Av. La Marina cdra 7",             lat:-12.0766, lon:-77.0839,
+    dist:"Pueblo Libre", embed:"https://www.claro.com.pe/traficoenvivo/" },
+  { id:"C5", nombre:"Av. Paseo de La República 1786",   lat:-12.0852, lon:-77.0360,
+    dist:"Lince", embed:"https://www.claro.com.pe/traficoenvivo/" },
+  { id:"C6", nombre:"Av. El Derby S/N (Jockey Club)",   lat:-12.1033, lon:-76.9811,
+    dist:"Santiago de Surco", embed:"https://www.claro.com.pe/traficoenvivo/" },
+  { id:"C7", nombre:"Av. Del Ejército 1241",            lat:-12.1189, lon:-77.0301,
+    dist:"Miraflores", embed:"https://www.claro.com.pe/traficoenvivo/" },
+];
+
+const COLS = { ALTO:"#E63946", MEDIO:"#F4A261", BAJO:"#2DC653", DESCONOCIDO:"#6B7280" };
+
+let MODELO  = null;
+let estado  = {};
+let markers = {};
+let map;
+let filtroActivo = "TODOS";
+
+// ═══════════════════════════════════════════════════════
+// TABS
+// ═══════════════════════════════════════════════════════
+function switchTab(tab) {
+  document.querySelectorAll(".tab").forEach((t,i) => {
+    t.classList.toggle("activa", (i===0&&tab==="mapa")||(i===1&&tab==="camaras"));
+  });
+  document.getElementById("view-mapa").classList.toggle("activa", tab==="mapa");
+  document.getElementById("view-camaras").classList.toggle("activa", tab==="camaras");
+  if (tab==="mapa") setTimeout(()=>map.invalidateSize(),50);
+}
+
+// ═══════════════════════════════════════════════════════
+// BUSQUEDA Y FILTROS
+// ═══════════════════════════════════════════════════════
+function setFiltro(nivel) {
+  filtroActivo = nivel;
+  document.querySelectorAll(".filter-btn").forEach(b => {
+    b.classList.toggle("on", b.classList.contains("f-"+nivel));
+  });
+  filtrarCards();
+}
+
+function filtrarCards() {
+  const q = (document.getElementById("buscador").value || "").toLowerCase().trim();
+  const cards = document.querySelectorAll(".card");
+  let visible = 0;
+  cards.forEach(c => {
+    const cod  = (c.dataset.cod  || "").toLowerCase();
+    const desc = (c.dataset.desc || "").toLowerCase();
+    const niv  = (c.dataset.nivel|| "").toUpperCase();
+    const matchQ = !q || cod.includes(q) || desc.includes(q);
+    const matchF = filtroActivo === "TODOS" || niv === filtroActivo;
+    const show = matchQ && matchF;
+    c.style.display = show ? "" : "none";
+    if (show) visible++;
+    // Resaltar marcador en el mapa
+    if (markers[c.dataset.cod]) {
+      const col = COLS[niv] || COLS.DESCONOCIDO;
+      markers[c.dataset.cod].setStyle({
+        opacity: show ? 1 : 0.15,
+        fillOpacity: show ? 0.75 : 0.1
+      });
+    }
+  });
+  const lista = document.getElementById("carreteras-list");
+  let noRes = lista.querySelector(".no-results");
+  if (visible === 0) {
+    if (!noRes) {
+      noRes = document.createElement("div");
+      noRes.className = "no-results";
+      lista.appendChild(noRes);
+    }
+    noRes.textContent = "No se encontraron carreteras" + (q ? ' para "'+q+'"' : "");
+  } else if (noRes) noRes.remove();
+}
+
+// ═══════════════════════════════════════════════════════
+// CARGAR MODELO
+// ═══════════════════════════════════════════════════════
+async function cargarModelo() {
+  try {
+    const r = await fetch(MODELO_URL + "?t=" + Date.now());
+    MODELO = await r.json();
+    const tag = document.getElementById("modelo-tag");
+    if (tag && MODELO.metadata) {
+      const nom = MODELO.metadata.modelo_nombre.replace(/^\d+_/,"");
+      tag.innerHTML =
+        "<b>Modelo:</b> " + nom + "<br>" +
+        "<b>Accuracy:</b> " + (MODELO.metadata.accuracy*100).toFixed(1) + "%" +
+        "  <b>F1:</b> " + (MODELO.metadata.f1_score*100).toFixed(1) + "%";
+    }
+  } catch {
+    MODELO = {
+      metadata:{ umbral_alto_score:40, umbral_medio_score:20,
+                 modelo_nombre:"Por defecto", accuracy:0, f1_score:0 },
+      pesos:{ lluvia:20, viento:12, baja_vis:18, noche:14,
+              congestion_alta:18, fin_semana:8, feriado:5, frio_extremo:5 },
+      gold:[]
+    };
+    document.getElementById("modelo-tag").textContent = "modelo_export.json no encontrado";
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// PREDICCION
+// ═══════════════════════════════════════════════════════
+function predecirRiesgo(d) {
+  const p  = MODELO?.pesos || {};
+  const th = MODELO?.metadata || {};
+  let s = 0;
+  if (d.lluvia)           s += (p.lluvia           || 20);
+  if (d.viento)           s += (p.viento           || 12);
+  if (d.baja_vis)         s += (p.baja_vis         || 18);
+  if (d.noche)            s += (p.noche            || 14);
+  if (d.congestion > 0.7) s += (p.congestion_alta  || 18);
+  if (d.congestion > 0.5) s += Math.round((p.congestion_alta||18)*.3);
+  if (d.es_finde)         s += (p.fin_semana       || 8);
+  if (d.es_feriado)       s += (p.feriado          || 5);
+  if (d.temp < 5)         s += (p.frio_extremo     || 5);
+  if (d.lluvia && d.noche) s += Math.round((p.lluvia||20)*.25);
+  return s >= (th.umbral_alto_score||40) ? "ALTO"
+       : s >= (th.umbral_medio_score||20) ? "MEDIO" : "BAJO";
+}
+
+// ═══════════════════════════════════════════════════════
+// MAPA
+// ═══════════════════════════════════════════════════════
+function initMap() {
+  map = L.map("map",{zoomControl:false}).setView([-9.19,-75.01],6);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{
+    attribution:"© OSM © CARTO",maxZoom:19
+  }).addTo(map);
+  L.control.zoom({position:"topleft"}).addTo(map);
+
+  // Cámaras Claro en el mapa
+  CAMARAS_CLARO.forEach(cam => {
+    const icon = L.divIcon({html:'<div class="cam-icon">📷</div>',
+      className:"",iconSize:[26,26],iconAnchor:[13,13]});
+    L.marker([cam.lat,cam.lon],{icon}).addTo(map).bindPopup(
+      "<div class='pu'>" +
+      "<div class='pu-cod'>📷 Cámara Claro 5G</div>" +
+      "<div class='pu-desc'>" + cam.nombre + "<br>📍 " + cam.dist + ", Lima</div>" +
+      "<hr class='pu-div'>" +
+      "<a href='#' onclick=\"switchTab('camaras');return false\" class='btn-link btn-claro'>" +
+        "▶ Ver stream en la pestaña Cámaras</a>" +
+      "<a href='https://www.claro.com.pe/traficoenvivo/' target='_blank' class='btn-link btn-sut'>" +
+        "↗ Abrir en Claro.pe</a>" +
+      "</div>", {maxWidth:280}
+    );
+  });
+}
+
+function crearMarcador(c, nivel) {
+  const col = COLS[nivel] || COLS.DESCONOCIDO;
+  const m = L.circleMarker([c.lat,c.lon],{
+    radius:18, color:col, fillColor:col, fillOpacity:.75, weight:2
+  }).addTo(map);
+  m.bindPopup(buildPopup(c,nivel),{maxWidth:280});
+  m.bindTooltip("<b>"+c.cod+"</b> — "+nivel,{direction:"top"});
+  return m;
+}
+
+function buildPopup(c, nivel) {
+  const d    = estado[c.cod] || {};
+  const gold = (MODELO?.gold||[]).find(g=>g.COD_CARRETERA===c.cod);
+  const chips= [
+    d.lluvia   ? "🌧 Lluvia"        : "☀️ Despejado",
+    d.viento   ? "💨 Viento fuerte" : null,
+    d.baja_vis ? "🌫 Baja visib."   : null,
+    d.noche    ? "🌙 Nocturno"      : null,
+  ].filter(Boolean);
+  return "<div class='pu'>" +
+    "<div class='pu-cod'>"+c.cod+"</div>" +
+    "<div class='pu-desc'>"+c.desc+"</div>" +
+    "<div class='pu-nivel pu-"+nivel+"'>Riesgo "+nivel+"</div>" +
+    "<div class='pu-grid'>" +
+      "<div class='pu-item'><div class='pu-lbl'>Temperatura</div><div class='pu-val'>"+(d.temp!==undefined?d.temp.toFixed(1)+"°C":"–")+"</div></div>"+
+      "<div class='pu-item'><div class='pu-lbl'>Humedad</div><div class='pu-val'>"+(d.humedad!==undefined?d.humedad+"%":"–")+"</div></div>"+
+      "<div class='pu-item'><div class='pu-lbl'>Viento</div><div class='pu-val'>"+(d.viento_kmh!==undefined?d.viento_kmh.toFixed(0)+" km/h":"–")+"</div></div>"+
+      "<div class='pu-item'><div class='pu-lbl'>Congestión</div><div class='pu-val'>"+(d.congestion!==undefined?(d.congestion*100).toFixed(0)+"%":"–")+"</div></div>"+
+    "</div>"+
+    (gold?"<div class='pu-grid'>"+
+      "<div class='pu-item'><div class='pu-lbl'>Siniestros hist.</div><div class='pu-val'>"+gold.TOTAL_SINIESTROS+"</div></div>"+
+      "<div class='pu-item'><div class='pu-lbl'>Prom. fallecidos</div><div class='pu-val'>"+(gold.PROMEDIO_FALLECIDOS||0).toFixed(2)+"</div></div>"+
+    "</div>":"") +
+    "<hr class='pu-div'>" +
+    "<div class='pu-clbl'>Condiciones actuales</div>" +
+    "<div class='pu-chips'>"+chips.map(x=>"<span class='pu-chip'>"+x+"</span>").join("")+"</div>"+
+    "<a href='#' onclick=\"switchTab('camaras');return false\" class='btn-link btn-claro'>📷 Ver cámaras Claro 5G ↗</a>"+
+    "<a href='https://www.sutran.gob.pe/' target='_blank' class='btn-link btn-sut'>🚦 SUTRAN — Cámaras carreteras ↗</a>"+
+    "</div>";
+}
+
+// ═══════════════════════════════════════════════════════
+// SIDEBAR RENDER
+// ═══════════════════════════════════════════════════════
+function renderSidebar() {
+  const lista = document.getElementById("carreteras-list");
+  lista.innerHTML = "";
+  let cA=0,cM=0,cB=0;
+  CARRETERAS_API.forEach(c => {
+    const d = estado[c.cod]||{};
+    const nivel = d.nivel||"loading";
+    if(nivel==="ALTO")cA++;
+    else if(nivel==="MEDIO")cM++;
+    else if(nivel==="BAJO")cB++;
+    const bc = nivel==="loading"?"badge-loading":"badge-"+nivel;
+    const bt = nivel==="loading"?"Cargando…":nivel;
+    const chips=[
+      d.lluvia?"🌧 Lluvia":null,
+      d.viento?"💨 Viento":null,
+      d.baja_vis?"🌫 Niebla":null,
+    ].filter(Boolean);
+    const div=document.createElement("div");
+    div.className="card "+nivel;
+    div.id="card-"+c.cod;
+    div.dataset.cod=c.cod;
+    div.dataset.desc=c.desc;
+    div.dataset.nivel=nivel;
+    div.innerHTML=
+      "<div class='card-top'><span class='card-cod'>"+c.cod+"</span>"+
+      "<span class='badge "+bc+"'>"+bt+"</span></div>"+
+      "<div class='card-desc'>"+c.desc+"</div>"+
+      "<div class='card-row'>"+
+        "<span>"+(d.temp!==undefined?d.temp.toFixed(1)+"°C":"–")+"</span>"+
+        "<span>"+(d.viento_kmh!==undefined?d.viento_kmh.toFixed(0)+" km/h":"–")+"</span>"+
+        "<span>"+(d.congestion!==undefined?(d.congestion*100).toFixed(0)+"% cong.":"")+"</span>"+
+      "</div>"+
+      (chips.length?"<div class='card-chips'>"+chips.map(x=>"<span class='chip'>"+x+"</span>").join("")+"</div>":"");
+    div.onclick=()=>{
+      document.querySelectorAll(".card").forEach(el=>el.classList.remove("activa"));
+      div.classList.add("activa");
+      if(markers[c.cod]){
+        map.flyTo([c.lat,c.lon],10,{duration:1});
+        setTimeout(()=>markers[c.cod].openPopup(),1000);
+      }
+    };
+    lista.appendChild(div);
+  });
+  document.getElementById("cnt-alto").textContent=cA;
+  document.getElementById("cnt-medio").textContent=cM;
+  document.getElementById("cnt-bajo").textContent=cB;
+  filtrarCards();
+}
+
+// ═══════════════════════════════════════════════════════
+// FETCH APIS
+// ═══════════════════════════════════════════════════════
+async function fetchClima(lat,lon){
+  try{
+    const r=await fetch("https://api.openweathermap.org/data/2.5/weather?lat="+lat+"&lon="+lon+"&appid="+OW_KEY+"&units=metric");
+    const j=await r.json();
+    return{
+      temp:j.main?.temp??20,humedad:j.main?.humidity??60,
+      viento_kmh:(j.wind?.speed??0)*3.6,vis_m:j.visibility??10000,
+      lluvia:(j.rain?.["1h"]??0)>0||["Rain","Drizzle","Thunderstorm"].includes(j.weather?.[0]?.main),
+      condicion:j.weather?.[0]?.description??""
+    };
+  }catch{return{temp:20,humedad:60,viento_kmh:0,vis_m:10000,lluvia:false,condicion:"sin datos"}}
+}
+async function fetchTrafico(lat,lon){
+  try{
+    const r=await fetch("https://api.tomtom.com/traffic/services/4/flowSegmentData/relative0/10/json?point="+lat+","+lon+"&key="+TT_KEY);
+    const j=await r.json();
+    const fd=j.flowSegmentData;
+    const vel=fd?.currentSpeed??fd?.freeFlowSpeed??60;
+    const lib=fd?.freeFlowSpeed??60;
+    return{congestion:Math.min(1,Math.max(0,1-vel/lib))};
+  }catch{return{congestion:0}}
+}
+
+// ═══════════════════════════════════════════════════════
+// CARGA PRINCIPAL
+// ═══════════════════════════════════════════════════════
+async function cargarDatos(){
+  const btn=document.getElementById("btn-refresh");
+  btn.disabled=true;btn.textContent="Actualizando…";
+  Object.values(markers).forEach(m=>map.removeLayer(m));
+  markers={};estado={};
+  renderSidebar();
+  const promesas=CARRETERAS_API.map(async c=>{
+    const[clima,trafico]=await Promise.all([fetchClima(c.lat,c.lon),fetchTrafico(c.lat,c.lon)]);
+    const h=new Date().getHours();
+    const d={...clima,congestion:trafico.congestion,
+      viento:clima.viento_kmh>30,baja_vis:clima.vis_m<1000,
+      noche:h>=18||h<=5,es_finde:[0,6].includes(new Date().getDay()),es_feriado:false};
+    d.nivel=predecirRiesgo(d);
+    estado[c.cod]=d;
+    markers[c.cod]=crearMarcador(c,d.nivel);
+  });
+  await Promise.all(promesas);
+  renderSidebar();
+  const now=new Date();
+  const el=document.getElementById("last-update");
+  el.style.display="block";
+  el.innerHTML="Última actualización<br>"+now.toLocaleTimeString("es-PE");
+  btn.disabled=false;btn.textContent="↻ Actualizar";
+  showToast("Actualizado — "+now.toLocaleTimeString("es-PE"));
+}
+
+// ═══════════════════════════════════════════════════════
+// RENDER CAMARAS
+// ═══════════════════════════════════════════════════════
+function renderCamaras(){
+  const grid=document.getElementById("cam-grid");
+  grid.innerHTML="";
+  CAMARAS_CLARO.forEach(cam=>{
+    const card=document.createElement("div");
+    card.className="cam-card";
+    card.innerHTML=
+      "<div class='cam-video-wrap' id='wrap-"+cam.id+"'>"+
+        "<div class='cam-overlay' onclick=\"loadCam('"+cam.id+"','"+cam.embed+"')\">"+
+          "<div class='cam-play'>▶</div>"+
+          "<div class='cam-overlay-txt'><b>"+cam.nombre+"</b>Clic para cargar stream en vivo</div>"+
+        "</div>"+
+      "</div>"+
+      "<div class='cam-info'>"+
+        "<div class='cam-nombre'>"+cam.nombre+"</div>"+
+        "<div class='cam-dist'>📍 "+cam.dist+", Lima</div>"+
+        "<div class='cam-badge'>Claro 5G</div>"+
+        "<div class='cam-nota'>Cámara de monitoreo vial · Red 5G de Claro Perú</div>"+
+        "<a href='https://www.claro.com.pe/traficoenvivo/' target='_blank' class='cam-abrir'>↗ Ver en Claro.pe (pantalla completa)</a>"+
+      "</div>";
+    grid.appendChild(card);
+  });
+}
+
+function loadCam(id, url){
+  const wrap=document.getElementById("wrap-"+id);
+  if(!wrap)return;
+  wrap.innerHTML="<iframe src='"+url+"' allowfullscreen loading='lazy'></iframe>";
+}
+
+function showToast(msg){
+  const t=document.getElementById("toast");
+  t.textContent=msg;t.classList.add("show");
+  setTimeout(()=>t.classList.remove("show"),3000);
+}
+
+setInterval(cargarDatos,5*60*1000);
+
+// ═══════════════════════════════════════════════════════
+// ARRANQUE
+// ═══════════════════════════════════════════════════════
+(async()=>{
+  document.getElementById("loading-txt").textContent="Inicializando mapa...";
+  initMap();
+  renderCamaras();
+  document.getElementById("loading-txt").textContent="Cargando modelo de predicción...";
+  await cargarModelo();
+  document.getElementById("loading-txt").textContent="Obteniendo datos en tiempo real...";
+  await cargarDatos();
+  document.getElementById("loading").classList.add("hide");
+})();
+</script>
+</body>
+</html>
